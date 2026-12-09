@@ -71,24 +71,17 @@ class WebSkill(Skill):
         "president",
     )
 
+    # Search only when the user clearly asks for a web lookup. Generic
+    # question openers belong to normal assistant chat unless a live-data cue
+    # above independently requires current information.
     TRIGGERS = (
         "search ",
         "search for ",
         "search the web for ",
         "look up ",
         "lookup ",
-        "find ",
-        "who is ",
-        "what is ",
-        "what are ",
-        "when is ",
-        "when was ",
-        "where is ",
-        "why ",
-        "how ",
-        "latest ",
-        "news ",
-        "research ",
+        "find sources for ",
+        "research sources for ",
     )
 
     CURRENT_AFFAIRS_CUES = (
