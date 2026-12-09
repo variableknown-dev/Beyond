@@ -22,6 +22,15 @@ const imagePreviewThumbnail = document.getElementById("image-preview-thumbnail")
 const imageFileName = document.getElementById("image-file-name");
 const removeImageButton = document.getElementById("remove-image");
 const imageError = document.getElementById("image-error");
+const pinnedChatList = document.getElementById("pinned-chats");
+const recentChatList = document.getElementById("recent-chats");
+const CHAT_STORAGE_KEY = "beyond-chat-list-v1";
+const CHAT_ID_PATTERN = /^[a-f0-9]{32}$/;
+
+const initialChatState = loadChatState();
+let savedChats = initialChatState.chats;
+let activeChatId = initialChatState.activeChatId;
+if (!savedChats.some((savedChat) => savedChat.id === activeChatId)) activeChatId = null;
 
 let waiting = false;
 let activeController = null;
@@ -145,6 +154,180 @@ function resizeInput() {
 }
 
 
+function loadChatState() {
+    try {
+        const state = JSON.parse(localStorage.getItem(CHAT_STORAGE_KEY) || "{}");
+        const chats = Array.isArray(state.chats) ? state.chats : [];
+        return {
+            activeChatId: typeof state.activeChatId === "string" ? state.activeChatId : null,
+            chats: chats.filter((savedChat) => savedChat && CHAT_ID_PATTERN.test(savedChat.id || ""))
+                .map((savedChat) => ({
+                    id: savedChat.id,
+                    title: typeof savedChat.title === "string" ? savedChat.title.slice(0, 64) : "New chat",
+                    pinned: Boolean(savedChat.pinned),
+                    updatedAt: Number(savedChat.updatedAt) || 0,
+                    messages: Array.isArray(savedChat.messages)
+                        ? savedChat.messages.filter((message) => message && ["You", "Beyond"].includes(message.sender)
+                            && typeof message.text === "string")
+                            .slice(-16)
+                        : []
+                }))
+                .sort((a, b) => b.updatedAt - a.updatedAt)
+                .filter((savedChat, index, allChats) => savedChat.pinned || allChats.slice(0, 40).includes(savedChat))
+        };
+    } catch (error) {
+        return { activeChatId: null, chats: [] };
+    }
+}
+
+
+function saveChatState() {
+    savedChats.sort((a, b) => b.updatedAt - a.updatedAt);
+    const pinnedChats = savedChats.filter((savedChat) => savedChat.pinned);
+    const recentChats = savedChats.filter((savedChat) => !savedChat.pinned);
+    savedChats = [...pinnedChats, ...recentChats.slice(0, Math.max(0, 40 - pinnedChats.length))]
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+    try {
+        localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify({
+            activeChatId,
+            chats: savedChats.map((savedChat) => ({
+                ...savedChat,
+                messages: savedChat.messages.slice(-16).map((message) => ({
+                    sender: message.sender,
+                    type: message.type,
+                    text: message.text.slice(-6000)
+                }))
+            }))
+        }));
+    } catch (error) {
+        console.warn("Beyond could not save this browser's chat list:", error);
+    }
+    renderChatLists();
+}
+
+
+function createChatTitle(message) {
+    const title = message.replace(/\s+/g, " ").trim();
+    return title.length > 36 ? `${title.slice(0, 35)}…` : (title || "New chat");
+}
+
+
+function createChatId() {
+    if (crypto.randomUUID) return crypto.randomUUID().replace(/-/g, "");
+    const randomValues = new Uint8Array(16);
+    crypto.getRandomValues(randomValues);
+    return Array.from(randomValues, (value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+
+function getCurrentChat() {
+    return savedChats.find((savedChat) => savedChat.id === activeChatId) || null;
+}
+
+
+function ensureCurrentChat(firstMessage) {
+    let savedChat = getCurrentChat();
+    if (savedChat) return savedChat;
+
+    savedChat = {
+        id: createChatId(),
+        title: createChatTitle(firstMessage),
+        pinned: false,
+        updatedAt: Date.now(),
+        messages: []
+    };
+    activeChatId = savedChat.id;
+    savedChats.unshift(savedChat);
+    saveChatState();
+    return savedChat;
+}
+
+
+function recordChatMessage(chatId, sender, text, type) {
+    const savedChat = savedChats.find((item) => item.id === chatId);
+    if (!savedChat) return;
+    savedChat.messages.push({ sender, text, type });
+    savedChat.messages = savedChat.messages.slice(-16);
+    savedChat.updatedAt = Date.now();
+    saveChatState();
+}
+
+
+function renderConversation() {
+    const savedChat = getCurrentChat();
+    chat.replaceChildren();
+    if (!savedChat || savedChat.messages.length === 0) {
+        if (welcome) chat.appendChild(welcome);
+        return;
+    }
+    if (welcome) welcome.remove();
+    savedChat.messages.forEach((message) => {
+        addMessage(message.sender, message.text, message.type || (message.sender === "You" ? "user" : "beyond"));
+    });
+}
+
+
+function renderChatLists() {
+    if (!pinnedChatList || !recentChatList) return;
+    pinnedChatList.replaceChildren();
+    recentChatList.replaceChildren();
+
+    const pinned = savedChats.filter((savedChat) => savedChat.pinned);
+    const recent = savedChats.filter((savedChat) => !savedChat.pinned);
+    const addEmptyMessage = (list, message) => {
+        const empty = document.createElement("div");
+        empty.className = "chat-list-empty";
+        empty.textContent = message;
+        list.appendChild(empty);
+    };
+
+    function appendChatRow(list, savedChat) {
+        const row = document.createElement("div");
+        row.className = "chat-row";
+        if (savedChat.id === activeChatId) row.classList.add("active");
+
+        const openButton = document.createElement("button");
+        openButton.type = "button";
+        openButton.className = "chat-open";
+        openButton.textContent = savedChat.title;
+        openButton.title = savedChat.title;
+        openButton.disabled = waiting;
+        if (savedChat.id === activeChatId) openButton.setAttribute("aria-current", "page");
+        openButton.addEventListener("click", () => {
+            if (waiting) return;
+            activeChatId = savedChat.id;
+            savedChat.updatedAt = Date.now();
+            saveChatState();
+            renderConversation();
+            if (sidebar?.classList.contains("open")) setSidebarOpen(false, false);
+        });
+
+        const pinButton = document.createElement("button");
+        pinButton.type = "button";
+        pinButton.className = "chat-pin";
+        pinButton.textContent = savedChat.pinned ? "★" : "☆";
+        pinButton.title = savedChat.pinned ? "Unpin chat" : "Pin chat";
+        pinButton.setAttribute("aria-label", pinButton.title);
+        pinButton.setAttribute("aria-pressed", String(savedChat.pinned));
+        pinButton.disabled = waiting;
+        pinButton.addEventListener("click", () => {
+            if (waiting) return;
+            savedChat.pinned = !savedChat.pinned;
+            saveChatState();
+        });
+
+        row.append(openButton, pinButton);
+        list.appendChild(row);
+    }
+
+    if (pinned.length) pinned.forEach((savedChat) => appendChatRow(pinnedChatList, savedChat));
+    else addEmptyMessage(pinnedChatList, "No pinned chats yet");
+
+    if (recent.length) recent.forEach((savedChat) => appendChatRow(recentChatList, savedChat));
+    else addEmptyMessage(recentChatList, "Your recent chats will appear here");
+}
+
+
 function setWaitingState(state) {
     waiting = state;
 
@@ -152,6 +335,8 @@ function setWaitingState(state) {
     input.disabled = state;
     if (attachImageButton) attachImageButton.disabled = state;
     if (removeImageButton) removeImageButton.disabled = state;
+    if (newChat) newChat.disabled = state;
+    renderChatLists();
 
     if (state) {
         sendButton.setAttribute("aria-busy", "true");
@@ -287,7 +472,7 @@ function clearSelectedImage() {
 }
 
 
-async function streamResponse(message, location, image) {
+async function streamResponse(message, location, image, chatId) {
     activeController = new AbortController();
 
     const response = await fetch("/api/chat/stream", {
@@ -301,7 +486,8 @@ async function streamResponse(message, location, image) {
         body: JSON.stringify({
             message: message,
             location: location,
-            image: image
+            image: image,
+            chat_id: chatId
         }),
 
         signal: activeController.signal
@@ -427,10 +613,13 @@ form.addEventListener("submit", async (event) => {
         welcome.remove();
     }
 
+    const savedChat = ensureCurrentChat(message);
+    const chatId = savedChat.id;
     const visibleMessage = selectedImage
         ? `${message}\n[Image attached: ${selectedImage.name}]`
         : message;
     addMessage("You", visibleMessage, "user");
+    recordChatMessage(chatId, "You", visibleMessage, "user");
 
     input.value = "";
     resizeInput();
@@ -445,7 +634,8 @@ form.addEventListener("submit", async (event) => {
         const image = selectedImage
             ? { mime_type: selectedImage.type, data: await readImageAsBase64(selectedImage) }
             : null;
-        await streamResponse(message, location, image);
+        const responseText = await streamResponse(message, location, image, chatId);
+        recordChatMessage(chatId, "Beyond", responseText, "beyond");
         clearSelectedImage();
 
     } catch (error) {
@@ -465,6 +655,7 @@ form.addEventListener("submit", async (event) => {
             serviceErrorMessage,
             "beyond"
         );
+        recordChatMessage(chatId, "Beyond", serviceErrorMessage, "beyond");
 
     } finally {
         removeTyping();
@@ -565,19 +756,15 @@ document.addEventListener("click", (event) => {
 // =========================================================
 
 if (newChat) {
-    newChat.addEventListener("click", async () => {
-        newChat.disabled = true;
-
-        try {
-            await fetch("/api/chat/reset", {
-                method: "POST",
-                credentials: "same-origin"
-            });
-        } catch (error) {
-            console.error("Beyond chat reset error:", error);
-        }
-
-        window.location.reload();
+    newChat.addEventListener("click", () => {
+        if (waiting) return;
+        activeChatId = null;
+        input.value = "";
+        resizeInput();
+        saveChatState();
+        renderConversation();
+        if (sidebar?.classList.contains("open")) setSidebarOpen(false, false);
+        input.focus();
     });
 }
 
@@ -645,3 +832,8 @@ if (sidebarToggle && sidebar && sidebarBackdrop) {
         }
     });
 }
+
+
+// Restore the last open conversation and build the local sidebar lists.
+renderChatLists();
+renderConversation();

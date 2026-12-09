@@ -15,7 +15,7 @@
 
     <link
         rel="stylesheet"
-        href="/static/style.css?v=5"
+        href="/static/style.css?v=6"
     >
 </head>
 
@@ -44,21 +44,28 @@
             New chat
         </button>
 
+        <div class="chat-sections">
+            <section class="sidebar-chat-section" aria-labelledby="pinned-heading">
+                <h2 class="sidebar-label" id="pinned-heading">Pinned</h2>
+                <div class="chat-list" id="pinned-chats"></div>
+            </section>
+
+            <section class="sidebar-chat-section" aria-labelledby="recent-heading">
+                <h2 class="sidebar-label" id="recent-heading">Recents</h2>
+                <div class="chat-list" id="recent-chats"></div>
+            </section>
+        </div>
+
         <div class="sidebar-section">
-
-            <div class="sidebar-label">
-                BEYOND
-            </div>
-
             <div class="sidebar-info">
                 <span class="online-dot"></span>
                 Online
             </div>
-
         </div>
 
         <div class="sidebar-footer">
-            Powered by Gemini
+            <div>Powered by Gemini</div>
+            <div class="sidebar-storage-note">Chats are saved only in this browser</div>
         </div>
 
     </aside>
@@ -239,7 +246,7 @@
 </div>
 
 
-<script src="/static/app.js?v=6"></script>
+<script src="/static/app.js?v=7"></script>
 
 </body>
 

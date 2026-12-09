@@ -57,6 +57,7 @@ app.mount(
 SESSION_COOKIE = "beyond_session"
 SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 30
 SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
+CHAT_ID_PATTERN = re.compile(r"^[a-f0-9]{32}$")
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_CHAT_BODY_BYTES = 12 * 1024 * 1024
 
@@ -166,6 +167,19 @@ class ChatRequest(BaseModel):
     message: str
     location: LocationContext | None = None
     image: ImageAttachment | None = None
+    chat_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+
+class ChatSessionRequest(BaseModel):
+    chat_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+
+def conversation_session_id(request, chat_id=None):
+    """Keep each chat's model context separate within one browser session."""
+
+    if chat_id:
+        return f"{request.state.session_id}:{chat_id}"
+    return request.state.session_id
 
 
 def decode_image_attachment(image):
@@ -242,7 +256,7 @@ def chat(chat_request: ChatRequest, request: Request):
 
         response = beyond.chat(
             message,
-            session_id=request.state.session_id,
+            session_id=conversation_session_id(request, chat_request.chat_id),
             user_location=chat_request.location.model_dump(exclude_none=True) if chat_request.location else None,
             image_data=image_bytes,
             image_mime_type=image_mime_type,
@@ -280,7 +294,7 @@ def chat(chat_request: ChatRequest, request: Request):
 async def chat_stream(chat_request: ChatRequest, request: Request):
 
     message = chat_request.message.strip()
-    session_id = request.state.session_id
+    session_id = conversation_session_id(request, chat_request.chat_id)
     image_bytes, image_mime_type = decode_image_attachment(chat_request.image)
 
     if not message and image_bytes:
@@ -334,8 +348,9 @@ async def chat_stream(chat_request: ChatRequest, request: Request):
 
 
 @app.post("/api/chat/reset")
-async def reset_chat(request: Request):
-    """Clear only the current browser session's conversation context."""
+async def reset_chat(request: Request, chat_request: ChatSessionRequest | None = None):
+    """Clear one chat context, or the legacy browser conversation."""
 
-    clear_conversation(session_id=request.state.session_id)
+    chat_id = chat_request.chat_id if chat_request else None
+    clear_conversation(session_id=conversation_session_id(request, chat_id))
     return {"status": "ok"}
