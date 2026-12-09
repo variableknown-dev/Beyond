@@ -501,6 +501,48 @@ input.addEventListener("keydown", (event) => {
 // SUGGESTIONS
 // =========================================================
 
+const interestingTopics = [
+    "octopuses and other cephalopods", "deep-sea animals", "space exploration",
+    "ancient civilizations", "insects", "plants", "the human body", "the oceans",
+    "weather", "music", "languages", "architecture", "mathematics", "volcanoes",
+    "birds", "mammals", "fungi", "physics", "computers", "food science",
+    "geography", "the Moon", "Mars", "coral reefs", "dinosaurs", "animal senses",
+    "sleep", "the brain", "sports science", "engineering", "everyday inventions",
+    "extreme environments", "animal migration", "light", "the solar system",
+    "underwater archaeology", "maps", "trees", "the periodic table", "the history of timekeeping"
+];
+
+function getInterestingPrompt() {
+    const storageKey = "beyond-recent-interesting-topics";
+    let recentTopics = [];
+
+    try {
+        recentTopics = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
+        if (!Array.isArray(recentTopics)) recentTopics = [];
+    } catch (error) {
+        recentTopics = [];
+    }
+
+    let availableTopics = interestingTopics.filter((topic) => !recentTopics.includes(topic));
+    if (availableTopics.length === 0) {
+        recentTopics = [];
+        availableTopics = [...interestingTopics];
+    }
+
+    const randomValues = new Uint32Array(1);
+    crypto.getRandomValues(randomValues);
+    const topic = availableTopics[randomValues[0] % availableTopics.length];
+    recentTopics.unshift(topic);
+
+    try {
+        sessionStorage.setItem(storageKey, JSON.stringify(recentTopics.slice(0, 10)));
+    } catch (error) {
+        // Topic selection still works when browser storage is unavailable.
+    }
+
+    return `Tell me one surprising, accurate fun fact about ${topic}. Choose a specific fact, avoid the common honey fact, and briefly explain why it is interesting.`;
+}
+
 document.addEventListener("click", (event) => {
     const button = event.target.closest(".suggestion");
 
@@ -508,7 +550,10 @@ document.addEventListener("click", (event) => {
         return;
     }
 
-    input.value = button.textContent.trim();
+    const suggestion = button.textContent.trim();
+    input.value = /^tell me something interesting$/i.test(suggestion)
+        ? getInterestingPrompt()
+        : suggestion;
 
     resizeInput();
     input.focus();
