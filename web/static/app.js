@@ -24,6 +24,7 @@ const removeImageButton = document.getElementById("remove-image");
 const imageError = document.getElementById("image-error");
 const pinnedChatList = document.getElementById("pinned-chats");
 const recentChatList = document.getElementById("recent-chats");
+const chatContextMenu = document.getElementById("chat-context-menu");
 const CHAT_STORAGE_KEY = "beyond-chat-list-v1";
 const CHAT_ID_PATTERN = /^[a-f0-9]{32}$/;
 
@@ -267,6 +268,93 @@ function renderConversation() {
 }
 
 
+function focusChatRow(chatId) {
+    const row = document.querySelector(`[data-chat-id="${chatId}"] .chat-open`);
+    (row || newChat)?.focus();
+}
+
+
+function closeChatContextMenu(restoreFocus = false) {
+    if (!chatContextMenu) return;
+    chatContextMenu.hidden = true;
+    chatContextMenu.replaceChildren();
+    const trigger = contextMenuTrigger;
+    contextMenuTrigger = null;
+    if (restoreFocus && trigger?.isConnected) trigger.focus();
+}
+
+
+let contextMenuTrigger = null;
+
+function deleteSavedChat(savedChat) {
+    if (waiting) return;
+    if (!window.confirm(`Delete “${savedChat.title}” and all its messages? This cannot be undone.`)) {
+        closeChatContextMenu(true);
+        return;
+    }
+
+    const wasActive = activeChatId === savedChat.id;
+    closeChatContextMenu();
+    savedChats = savedChats.filter((item) => item.id !== savedChat.id);
+    if (wasActive) activeChatId = null;
+    saveChatState();
+
+    if (wasActive) {
+        renderConversation();
+        input.focus();
+    } else {
+        focusChatRow(savedChats[0]?.id);
+    }
+
+    fetch("/api/chat/reset", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: savedChat.id })
+    }).catch((error) => console.warn("Beyond could not clear deleted chat context:", error));
+}
+
+
+function toggleChatPin(savedChat) {
+    if (waiting) return;
+    const chatId = savedChat.id;
+    closeChatContextMenu();
+    savedChat.pinned = !savedChat.pinned;
+    saveChatState();
+    focusChatRow(chatId);
+}
+
+
+function openChatContextMenu(savedChat, x, y, trigger) {
+    if (!chatContextMenu || waiting || !savedChats.some((item) => item.id === savedChat.id)) return;
+    contextMenuTrigger = trigger;
+    chatContextMenu.replaceChildren();
+
+    const pinItem = document.createElement("button");
+    pinItem.type = "button";
+    pinItem.className = "chat-context-item";
+    pinItem.setAttribute("role", "menuitem");
+    pinItem.textContent = savedChat.pinned ? "Unpin chat" : "Pin chat";
+    pinItem.addEventListener("click", () => toggleChatPin(savedChat));
+
+    const deleteItem = document.createElement("button");
+    deleteItem.type = "button";
+    deleteItem.className = "chat-context-item delete-item";
+    deleteItem.setAttribute("role", "menuitem");
+    deleteItem.textContent = "Delete chat";
+    deleteItem.addEventListener("click", () => deleteSavedChat(savedChat));
+
+    chatContextMenu.append(pinItem, deleteItem);
+    chatContextMenu.hidden = false;
+    const menuRect = chatContextMenu.getBoundingClientRect();
+    const left = Math.max(8, Math.min(x, window.innerWidth - menuRect.width - 8));
+    const top = Math.max(8, Math.min(y, window.innerHeight - menuRect.height - 8));
+    chatContextMenu.style.left = `${left}px`;
+    chatContextMenu.style.top = `${top}px`;
+    pinItem.focus();
+}
+
+
 function renderChatLists() {
     if (!pinnedChatList || !recentChatList) return;
     pinnedChatList.replaceChildren();
@@ -284,6 +372,7 @@ function renderChatLists() {
     function appendChatRow(list, savedChat) {
         const row = document.createElement("div");
         row.className = "chat-row";
+        row.dataset.chatId = savedChat.id;
         if (savedChat.id === activeChatId) row.classList.add("active");
 
         const openButton = document.createElement("button");
@@ -292,8 +381,52 @@ function renderChatLists() {
         openButton.textContent = savedChat.title;
         openButton.title = savedChat.title;
         openButton.disabled = waiting;
+        openButton.setAttribute("aria-haspopup", "menu");
         if (savedChat.id === activeChatId) openButton.setAttribute("aria-current", "page");
-        openButton.addEventListener("click", () => {
+
+        let longPressTimer = null;
+        let suppressNextClick = false;
+        let pointerStart = null;
+        row.addEventListener("pointerdown", (event) => {
+            if (event.pointerType !== "touch" || waiting) return;
+            const startPoint = { x: event.clientX, y: event.clientY };
+            pointerStart = startPoint;
+            longPressTimer = window.setTimeout(() => {
+                suppressNextClick = true;
+                openChatContextMenu(savedChat, startPoint.x, startPoint.y, openButton);
+            }, 550);
+        });
+        row.addEventListener("pointermove", (event) => {
+            if (!longPressTimer || !pointerStart) return;
+            if (Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 10) {
+                window.clearTimeout(longPressTimer);
+                longPressTimer = null;
+            }
+        });
+        const clearLongPress = () => {
+            if (longPressTimer) window.clearTimeout(longPressTimer);
+            longPressTimer = null;
+            pointerStart = null;
+        };
+        row.addEventListener("pointerup", clearLongPress);
+        row.addEventListener("pointercancel", clearLongPress);
+        row.addEventListener("contextmenu", (event) => {
+            event.preventDefault();
+            clearLongPress();
+            openChatContextMenu(savedChat, event.clientX, event.clientY, openButton);
+        });
+        openButton.addEventListener("keydown", (event) => {
+            if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+            event.preventDefault();
+            const rect = openButton.getBoundingClientRect();
+            openChatContextMenu(savedChat, rect.left, rect.bottom + 4, openButton);
+        });
+        openButton.addEventListener("click", (event) => {
+            if (suppressNextClick) {
+                suppressNextClick = false;
+                event.preventDefault();
+                return;
+            }
             if (waiting) return;
             activeChatId = savedChat.id;
             savedChat.updatedAt = Date.now();
@@ -302,52 +435,7 @@ function renderChatLists() {
             if (sidebar?.classList.contains("open")) setSidebarOpen(false, false);
         });
 
-        const pinButton = document.createElement("button");
-        pinButton.type = "button";
-        pinButton.className = "chat-pin";
-        pinButton.textContent = savedChat.pinned ? "★" : "☆";
-        pinButton.title = savedChat.pinned ? "Unpin chat" : "Pin chat";
-        pinButton.setAttribute("aria-label", pinButton.title);
-        pinButton.setAttribute("aria-pressed", String(savedChat.pinned));
-        pinButton.disabled = waiting;
-        pinButton.addEventListener("click", () => {
-            if (waiting) return;
-            savedChat.pinned = !savedChat.pinned;
-            saveChatState();
-        });
-
-        const deleteButton = document.createElement("button");
-        deleteButton.type = "button";
-        deleteButton.className = "chat-delete";
-        deleteButton.textContent = "×";
-        deleteButton.title = "Delete chat";
-        deleteButton.setAttribute("aria-label", `Delete chat: ${savedChat.title}`);
-        deleteButton.disabled = waiting;
-        deleteButton.addEventListener("click", () => {
-            if (waiting || !window.confirm(`Delete “${savedChat.title}” and all its messages? This cannot be undone.`)) return;
-
-            const wasActive = activeChatId === savedChat.id;
-            savedChats = savedChats.filter((item) => item.id !== savedChat.id);
-            if (wasActive) activeChatId = null;
-            saveChatState();
-
-            if (wasActive) {
-                renderConversation();
-                input.focus();
-            } else {
-                const nextChat = (savedChat.pinned ? pinnedChatList : recentChatList)?.querySelector(".chat-open");
-                (nextChat || newChat)?.focus();
-            }
-
-            fetch("/api/chat/reset", {
-                method: "POST",
-                credentials: "same-origin",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ chat_id: savedChat.id })
-            }).catch((error) => console.warn("Beyond could not clear deleted chat context:", error));
-        });
-
-        row.append(openButton, pinButton, deleteButton);
+        row.append(openButton);
         list.appendChild(row);
     }
 
@@ -357,6 +445,36 @@ function renderChatLists() {
     if (recent.length) recent.forEach((savedChat) => appendChatRow(recentChatList, savedChat));
     else addEmptyMessage(recentChatList, "Your recent chats will appear here");
 }
+
+
+document.addEventListener("pointerdown", (event) => {
+    if (chatContextMenu && !chatContextMenu.hidden && !chatContextMenu.contains(event.target)) {
+        closeChatContextMenu();
+    }
+});
+
+
+document.addEventListener("keydown", (event) => {
+    if (!chatContextMenu || chatContextMenu.hidden) return;
+    const items = [...chatContextMenu.querySelectorAll('[role="menuitem"]')];
+    const index = items.indexOf(document.activeElement);
+    if (event.key === "Escape") {
+        event.preventDefault();
+        closeChatContextMenu(true);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const offset = event.key === "ArrowDown" ? 1 : -1;
+        items[(index + offset + items.length) % items.length]?.focus();
+    } else if (event.key === "Home") {
+        event.preventDefault();
+        items[0]?.focus();
+    } else if (event.key === "End") {
+        event.preventDefault();
+        items.at(-1)?.focus();
+    } else if (event.key === "Tab") {
+        closeChatContextMenu(true);
+    }
+});
 
 
 function setWaitingState(state) {
