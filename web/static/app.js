@@ -316,7 +316,38 @@ function renderChatLists() {
             saveChatState();
         });
 
-        row.append(openButton, pinButton);
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.className = "chat-delete";
+        deleteButton.textContent = "×";
+        deleteButton.title = "Delete chat";
+        deleteButton.setAttribute("aria-label", `Delete chat: ${savedChat.title}`);
+        deleteButton.disabled = waiting;
+        deleteButton.addEventListener("click", () => {
+            if (waiting || !window.confirm(`Delete “${savedChat.title}” and all its messages? This cannot be undone.`)) return;
+
+            const wasActive = activeChatId === savedChat.id;
+            savedChats = savedChats.filter((item) => item.id !== savedChat.id);
+            if (wasActive) activeChatId = null;
+            saveChatState();
+
+            if (wasActive) {
+                renderConversation();
+                input.focus();
+            } else {
+                const nextChat = (savedChat.pinned ? pinnedChatList : recentChatList)?.querySelector(".chat-open");
+                (nextChat || newChat)?.focus();
+            }
+
+            fetch("/api/chat/reset", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ chat_id: savedChat.id })
+            }).catch((error) => console.warn("Beyond could not clear deleted chat context:", error));
+        });
+
+        row.append(openButton, pinButton, deleteButton);
         list.appendChild(row);
     }
 
