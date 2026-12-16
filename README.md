@@ -8,7 +8,12 @@ Beyond is a personal AI assistant built to help with everyday questions and task
 - Search the web for recent information and summarize what it finds
 - Provide current weather and short forecasts for places around the world
 - Tell the current time and date for a timezone or location
+- Create new images and edit an uploaded image with a text instruction
 - Help with a range of everyday topics in one conversation
+
+Image creation and editing use Cloudflare Workers AI (FLUX.2 Klein 4B). The prompt and any uploaded reference image are sent to Cloudflare for processing. Generated images are shown in the current chat view; download an image if you want to keep a copy.
+
+To enable image creation, set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` as server-side environment variables. Never put these credentials in frontend code or commit them to the repository. For a no-cost setup, use Cloudflare's Workers Free plan and leave it there: it includes 10,000 AI Neurons per day, and image requests stop when the free daily allowance is exhausted. A Workers Paid plan can charge for usage above the free allowance.
 
 Beyond is actively being developed. Answers can be incomplete or incorrect, so verify important information—especially breaking news, weather alerts, and other time-sensitive details—with reliable sources.
 
