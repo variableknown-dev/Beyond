@@ -1,10 +1,12 @@
 import base64
 import binascii
+import os
 from pathlib import Path
 import re
 import secrets
 import traceback
 
+import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
@@ -174,6 +176,16 @@ class ChatSessionRequest(BaseModel):
     chat_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
 
+class ImageGenerationRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=2048)
+    image: ImageAttachment | None = None
+
+
+class GeneratedImageResponse(BaseModel):
+    image: str
+    mime_type: str = "image/png"
+
+
 def conversation_session_id(request, chat_id=None):
     """Keep each chat's model context separate within one browser session."""
 
@@ -209,6 +221,74 @@ def decode_image_attachment(image):
     return image_bytes, image.mime_type
 
 
+def generate_image(prompt, image_bytes=None, image_mime_type=None):
+    """Generate or edit an image through the hosted Cloudflare model."""
+
+    account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    api_token = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
+    if not account_id or not api_token:
+        raise HTTPException(
+            status_code=503,
+            detail="Image creation is not configured yet. Add the Cloudflare Workers AI credentials to the server environment.",
+        )
+
+    url = (
+        "https://api.cloudflare.com/client/v4/accounts/"
+        f"{account_id}/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
+    )
+    files = [
+        ("prompt", (None, prompt)),
+        ("width", (None, "1024")),
+        ("height", (None, "1024")),
+    ]
+    if image_bytes:
+        files.append(
+            ("input_image_0", (
+                "reference-image",
+                image_bytes,
+                image_mime_type or "image/png",
+            ))
+        )
+
+    try:
+        response = httpx.post(
+            url,
+            headers={"Authorization": f"Bearer {api_token}"},
+            files=files,
+            timeout=120.0,
+        )
+    except httpx.TimeoutException as error:
+        raise HTTPException(status_code=504, detail="Image generation timed out. Please try again.") from error
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=502, detail="Could not reach the image service.") from error
+
+    if response.is_error:
+        detail = "The image service could not complete that request. Please try again later."
+        try:
+            provider_error = response.json().get("errors", [])
+            if provider_error and any("limit" in str(item).lower() or "quota" in str(item).lower() for item in provider_error):
+                detail = "Beyond has reached the image service's free daily limit. Please try again after it resets."
+        except (ValueError, AttributeError):
+            pass
+        raise HTTPException(status_code=429 if response.status_code == 429 else 502, detail=detail)
+
+    content_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
+    if content_type.startswith("image/"):
+        return base64.b64encode(response.content).decode("ascii"), content_type
+
+    try:
+        payload = response.json()
+        image_value = payload.get("result", {}).get("image")
+        if image_value:
+            if isinstance(image_value, str) and image_value.startswith("data:image/"):
+                mime_type, encoded = image_value[5:].split(";", 1)[0], image_value.split(",", 1)[1]
+                return encoded, mime_type
+            return image_value, "image/png"
+    except (ValueError, AttributeError, TypeError):
+        pass
+    raise HTTPException(status_code=502, detail="The image service returned an unreadable response.")
+
+
 # =========================================================
 # RESPONSE MODEL
 # =========================================================
@@ -228,6 +308,17 @@ async def home():
     return FileResponse(
         STATIC_DIR / "index.html"
     )
+
+
+@app.post("/api/images/generate", response_model=GeneratedImageResponse)
+def create_image(image_request: ImageGenerationRequest):
+    prompt = image_request.prompt.strip()
+    if not prompt:
+        raise HTTPException(status_code=400, detail="Describe the image you want Beyond to create or edit.")
+
+    image_bytes, image_mime_type = decode_image_attachment(image_request.image)
+    generated, output_mime_type = generate_image(prompt, image_bytes, image_mime_type)
+    return GeneratedImageResponse(image=generated, mime_type=output_mime_type)
 
 
 # =========================================================
