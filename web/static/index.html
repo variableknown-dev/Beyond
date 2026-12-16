@@ -15,7 +15,7 @@
 
     <link
         rel="stylesheet"
-        href="/static/style.css?v=7"
+        href="/static/style.css?v=8"
     >
 </head>
 
@@ -177,6 +177,15 @@
                     ＋
                 </button>
 
+                <button
+                    id="image-generation-mode"
+                    type="button"
+                    aria-pressed="false"
+                    title="Create or edit an image"
+                >
+                    ✦ Image
+                </button>
+
                 <input
                     id="image-file"
                     type="file"
@@ -230,6 +239,10 @@
                 hidden
             ></div>
 
+            <div id="image-mode-note" class="composer-note image-note" hidden>
+                Describe an image to create, or attach one to edit it. Prompts and uploads go to Cloudflare; download results to keep them.
+            </div>
+
             <div class="composer-note">
                 Beyond can make mistakes. Check important information.
             </div>
@@ -241,7 +254,7 @@
 </div>
 
 
-<script src="/static/app.js?v=9"></script>
+<script src="/static/app.js?v=10"></script>
 
 </body>
 
