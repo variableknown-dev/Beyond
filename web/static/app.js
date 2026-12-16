@@ -16,6 +16,8 @@ const sidebarToggle = document.getElementById("sidebar-toggle");
 const sidebarBackdrop = document.getElementById("sidebar-backdrop");
 const newChat = document.getElementById("new-chat");
 const attachImageButton = document.getElementById("attach-image");
+const imageGenerationModeButton = document.getElementById("image-generation-mode");
+const imageModeNote = document.getElementById("image-mode-note");
 const imageFileInput = document.getElementById("image-file");
 const imagePreview = document.getElementById("image-preview");
 const imagePreviewThumbnail = document.getElementById("image-preview-thumbnail");
@@ -37,6 +39,7 @@ let waiting = false;
 let activeController = null;
 let selectedImage = null;
 let imagePreviewUrl = null;
+let imageGenerationMode = false;
 const serviceErrorMessage = "Sorry, but we are currently experiencing a few errors in our code. We are working to resolve them promptly. We apologize for the inconvenience.";
 
 
@@ -483,6 +486,7 @@ function setWaitingState(state) {
     sendButton.disabled = state;
     input.disabled = state;
     if (attachImageButton) attachImageButton.disabled = state;
+    if (imageGenerationModeButton) imageGenerationModeButton.disabled = state;
     if (removeImageButton) removeImageButton.disabled = state;
     if (newChat) newChat.disabled = state;
     renderChatLists();
@@ -493,6 +497,17 @@ function setWaitingState(state) {
         sendButton.removeAttribute("aria-busy");
     }
 }
+
+
+imageGenerationModeButton?.addEventListener("click", () => {
+    if (waiting) return;
+    imageGenerationMode = !imageGenerationMode;
+    imageGenerationModeButton.setAttribute("aria-pressed", String(imageGenerationMode));
+    imageGenerationModeButton.classList.toggle("active", imageGenerationMode);
+    imageModeNote.hidden = !imageGenerationMode;
+    input.placeholder = imageGenerationMode ? "Describe the image to create or edit..." : "Message Beyond...";
+    if (imageGenerationMode) input.focus();
+});
 
 
 if (attachImageButton && imageFileInput) {
@@ -608,6 +623,27 @@ function readImageAsBase64(file) {
 }
 
 
+async function readImageForGeneration(file) {
+    const sourceUrl = URL.createObjectURL(file);
+    try {
+        const image = new Image();
+        image.src = sourceUrl;
+        await image.decode();
+        const scale = Math.min(1, 511 / image.naturalWidth, 511 / image.naturalHeight);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+        const context = canvas.getContext("2d");
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+        if (!blob) throw new Error("Could not prepare the image for editing.");
+        return { mime_type: "image/jpeg", data: await readImageAsBase64(blob) };
+    } finally {
+        URL.revokeObjectURL(sourceUrl);
+    }
+}
+
+
 function clearSelectedImage() {
     selectedImage = null;
     imageFileInput.value = "";
@@ -618,6 +654,53 @@ function clearSelectedImage() {
         URL.revokeObjectURL(imagePreviewUrl);
         imagePreviewUrl = null;
     }
+}
+
+
+async function requestGeneratedImage(prompt, image) {
+    activeController = new AbortController();
+    const response = await fetch("/api/images/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, image }),
+        signal: activeController.signal
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        throw new Error(payload.detail || `Image service returned HTTP ${response.status}.`);
+    }
+    if (!payload.image || !payload.mime_type) {
+        throw new Error("The image service returned an invalid image.");
+    }
+    return payload;
+}
+
+
+function addGeneratedImage(prompt, imageData) {
+    const message = document.createElement("div");
+    message.className = "message beyond generated-image-message";
+    const sender = document.createElement("div");
+    sender.className = "sender";
+    sender.textContent = "Beyond";
+    const bubble = document.createElement("div");
+    bubble.className = "bubble generated-image-bubble";
+    const caption = document.createElement("div");
+    caption.textContent = "Generated image";
+    const image = document.createElement("img");
+    image.className = "generated-image";
+    image.src = `data:${imageData.mime_type};base64,${imageData.image}`;
+    image.alt = prompt;
+    image.loading = "lazy";
+    const download = document.createElement("a");
+    download.className = "generated-image-download";
+    download.href = image.src;
+    const imageExtension = imageData.mime_type.split("/")[1] || "png";
+    download.download = `beyond-generated-image.${imageExtension}`;
+    download.textContent = "Download image";
+    bubble.append(caption, image, download);
+    message.append(sender, bubble);
+    chat.appendChild(message);
+    scrollToBottom();
 }
 
 
@@ -751,6 +834,12 @@ form.addEventListener("submit", async (event) => {
     }
 
     const typedMessage = input.value.trim();
+    if (imageGenerationMode && !typedMessage) {
+        imageError.textContent = "Describe what you want Beyond to create or change in the image.";
+        imageError.hidden = false;
+        input.focus();
+        return;
+    }
     const message = typedMessage || (selectedImage ? "Describe this image." : "");
 
     if (!message) {
@@ -779,12 +868,20 @@ form.addEventListener("submit", async (event) => {
     showTyping();
 
     try {
-        const location = selectedImage ? null : await getLocationContext(message);
-        const image = selectedImage
-            ? { mime_type: selectedImage.type, data: await readImageAsBase64(selectedImage) }
-            : null;
-        const responseText = await streamResponse(message, location, image, chatId);
-        recordChatMessage(chatId, "Beyond", responseText, "beyond");
+        if (imageGenerationMode) {
+            const image = selectedImage ? await readImageForGeneration(selectedImage) : null;
+            const generatedImage = await requestGeneratedImage(message, image);
+            removeTyping();
+            addGeneratedImage(message, generatedImage);
+            recordChatMessage(chatId, "Beyond", "Generated an image.", "beyond");
+        } else {
+            const location = selectedImage ? null : await getLocationContext(message);
+            const image = selectedImage
+                ? { mime_type: selectedImage.type, data: await readImageAsBase64(selectedImage) }
+                : null;
+            const responseText = await streamResponse(message, location, image, chatId);
+            recordChatMessage(chatId, "Beyond", responseText, "beyond");
+        }
         clearSelectedImage();
 
     } catch (error) {
@@ -799,12 +896,11 @@ form.addEventListener("submit", async (event) => {
         input.value = typedMessage;
         resizeInput();
 
-        addMessage(
-            "Beyond",
-            serviceErrorMessage,
-            "beyond"
-        );
-        recordChatMessage(chatId, "Beyond", serviceErrorMessage, "beyond");
+        const errorMessage = imageGenerationMode && error.message
+            ? error.message
+            : serviceErrorMessage;
+        addMessage("Beyond", errorMessage, "beyond");
+        recordChatMessage(chatId, "Beyond", errorMessage, "beyond");
 
     } finally {
         removeTyping();
