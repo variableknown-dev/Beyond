@@ -22,6 +22,10 @@ Beyond is actively being developed. Answers can be incomplete or incorrect, so v
 Beyond is an early-stage project and is actively being developed. Some features depend on external services and may be unavailable at times. Historical weather lookup is not currently supported.
 Suggestions and contributions are welcome.
 
+### Adding live-data features
+
+Live-data skills should use the shared `LiveDataRouting` intent guard. Implement a narrow `matches_live_request` matcher and add feature-specific `LIVE_INTENT_PATTERNS` for implicit lookup requests. The shared guard keeps definitions and explanatory questions in normal chat unless the user signals a live lookup, such as asking for current or latest information. Do not route to a data provider based on a topic keyword alone.
+
 ## License
 
 No license has been added to this repository yet. Public visibility alone does not grant permission to reuse or distribute the code.
