@@ -1,12 +1,13 @@
 import re
 
 from skills.base import Skill
+from skills.live_data import LiveDataRouting
 from tools.web import search_web
 from brain.chat import ask_beyond
 from tools.weather import WeatherAPIConfigurationError, geocode_coordinates
 
 
-class WebSkill(Skill):
+class WebSkill(LiveDataRouting, Skill):
 
     name = "Web"
 
@@ -117,7 +118,16 @@ class WebSkill(Skill):
         "ceasefire",
     )
 
-    def can_handle(self, user_input):
+    LIVE_INTENT_PATTERNS = (
+        r"\b(?:price|cost|quote)\s+(?:of|for)\s+\w+",
+        r"\b(?:stock|share|bitcoin|gold)\s+(?:price|value|quote)\b",
+        r"\bexchange\s+rate\s+(?:of|for|between)\b",
+        r"\bwho\s+is\s+(?:the\s+)?(?:ceo|president)\s+(?:of|for)\s+\w+",
+        r"\bwho\s+is\s+(?:the\s+)?president\b",
+        r"\b(?:score|result|headlines?)\s+(?:of|for|in)\s+\w+",
+    )
+
+    def matches_live_request(self, user_input):
 
         command = user_input.lower().strip()
 
