@@ -1,10 +1,11 @@
 import re
 
 from skills.base import Skill
+from skills.live_data import LiveDataRouting
 from tools.weather import WeatherAPIConfigurationError, get_weather
 
 
-class WeatherSkill(Skill):
+class WeatherSkill(LiveDataRouting, Skill):
     name = "Weather"
     description = "Reports current weather and short forecasts for locations worldwide."
     required_capabilities = set()
@@ -15,29 +16,14 @@ class WeatherSkill(Skill):
         "will it rain", "is it raining", "humidity", "wind speed",
     )
 
-    DEFINITION_PATTERNS = (
-        r"\bdefine\s+(?:the\s+)?weather\b",
-        r"\bwhat\s+does\s+(?:the\s+)?weather\s+mean\b",
-        r"\bexplain\s+(?:the\s+)?weather\b",
-        r"\bhow\s+does\s+weather\s+work\b",
+    LIVE_INTENT_PATTERNS = (
+        r"\bwhat(?:'s|\s+is)\s+the\s+weather\b",
+        r"\bwhat(?:'s|\s+is)\s+(?:the\s+)?forecast\b",
+        r"\b(?:weather|forecast)\s+(?:like\s+)?(?:in|at|near|for)\s+\w+",
     )
 
-    def can_handle(self, user_input):
+    def matches_live_request(self, user_input):
         text = user_input.lower().strip()
-        if any(re.search(pattern, text) for pattern in self.DEFINITION_PATTERNS):
-            return False
-
-        # "What is weather?" asks for a definition, while "What is the
-        # weather like in ...?" is a live lookup. Keep the latter on this skill.
-        definition = re.search(r"\bwhat\s+is\s+(?:the\s+)?weather\b", text)
-        if definition:
-            remainder = text[definition.end():]
-            if not re.search(
-                r"\b(?:like|in|at|near|today|tomorrow|now|currently|forecast|temperature)\b",
-                remainder,
-            ):
-                return False
-
         return any(cue in text for cue in self.WEATHER_CUES)
 
     @staticmethod
