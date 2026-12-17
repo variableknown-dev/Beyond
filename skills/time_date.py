@@ -4,10 +4,11 @@ from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from skills.base import Skill
+from skills.live_data import LiveDataRouting
 from tools.weather import WeatherAPIConfigurationError
 
 
-class TimeDateSkill(Skill):
+class TimeDateSkill(LiveDataRouting, Skill):
     name = "Time and date"
     description = "Gives the current time and date in a timezone or location."
     required_capabilities = set()
@@ -26,7 +27,15 @@ class TimeDateSkill(Skill):
         "what day", "which day", "today's day",
     )
 
-    def can_handle(self, user_input):
+    LIVE_INTENT_PATTERNS = (
+        r"\bwhat(?:'s|\s+is)\s+the\s+time\b",
+        r"\bwhat\s+time\s+is\s+it\b",
+        r"\bwhat(?:'s|\s+is)\s+the\s+date\b",
+        r"\bwhat\s+date(?:\s+is\s+it)?\b",
+        r"\b(?:time|date)\s+(?:in|at|for)\s+(?!(?:physics|math(?:ematics)?|science|music|philosophy|history|biology|chemistry)\b)\w+",
+    )
+
+    def matches_live_request(self, user_input):
         text = user_input.lower()
         if any(term in text for term in self.WEATHER_TERMS):
             return False
