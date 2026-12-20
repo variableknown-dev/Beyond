@@ -724,6 +724,14 @@ async function readStoredImageForGeneration(imageId) {
     return readImageForGeneration(blob);
 }
 
+function buildImageEditPrompt(instruction, reference) {
+    const originalDescription = (reference.imagePrompt || "the supplied reference image").slice(0, 700);
+    const change = instruction.slice(0, 1000);
+    return `Edit the image supplied as input_image_0. Its previous description was: ${originalDescription}. `
+        + `Requested change: ${change}. Keep the same subject, pose, camera angle, framing, background and lighting. `
+        + "Apply only the requested change to the relevant part of the reference. Preserve all other colors and details.";
+}
+
 
 function clearSelectedImage() {
     selectedImage = null;
@@ -971,7 +979,7 @@ form.addEventListener("submit", async (event) => {
             const image = selectedImage ? await readImageForGeneration(selectedImage)
                 : reference ? await readStoredImageForGeneration(reference.imageId) : null;
             const prompt = reference
-                ? `Edit the provided image. Preserve its composition and details outside the requested change. ${message}`.slice(0, 2048)
+                ? buildImageEditPrompt(message, reference)
                 : message;
             const generatedImage = await requestGeneratedImage(prompt, image);
             removeTyping();
