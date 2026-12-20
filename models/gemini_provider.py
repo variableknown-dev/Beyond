@@ -5,7 +5,7 @@ from google import genai
 from google.genai import types
 
 from models.base import ModelProvider
-from brain.prompt import SYSTEM_PROMPT
+from brain.prompt import get_system_prompt
 
 
 class GeminiProvider(ModelProvider):
@@ -69,7 +69,7 @@ class GeminiProvider(ModelProvider):
 
     def _generate_config(self):
         return types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
+            system_instruction=get_system_prompt(),
             thinking_config=types.ThinkingConfig(
                 thinking_level="minimal",
             ),
