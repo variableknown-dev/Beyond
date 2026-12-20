@@ -88,6 +88,35 @@ const serviceErrorMessage = "Sorry, but we are currently experiencing a few erro
 // MESSAGE CREATION
 // =========================================================
 
+function renderChatText(element, text) {
+    const pattern = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>"\[\]]+/gi;
+    const fragment = document.createDocumentFragment();
+    let offset = 0;
+    for (const match of text.matchAll(pattern)) {
+        fragment.append(document.createTextNode(text.slice(offset, match.index)));
+        const raw = match[2] || match[0];
+        let url = raw.replace(/[.,!?;:]+$/, "");
+        while (url.endsWith(")") && (url.match(/\)/g) || []).length > (url.match(/\(/g) || []).length) {
+            url = url.slice(0, -1);
+        }
+        try {
+            const parsed = new URL(url);
+            if (!["https:", "http:"].includes(parsed.protocol)) throw new Error("Unsupported link");
+            const link = document.createElement("a");
+            link.href = parsed.href;
+            link.textContent = match[1] || url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            fragment.append(link, document.createTextNode(raw.slice(url.length)));
+        } catch (error) {
+            fragment.append(document.createTextNode(match[0]));
+        }
+        offset = match.index + match[0].length;
+    }
+    fragment.append(document.createTextNode(text.slice(offset)));
+    element.replaceChildren(fragment);
+}
+
 function addMessage(sender, text, type) {
     const message = document.createElement("div");
     message.className = `message ${type}`;
@@ -98,7 +127,7 @@ function addMessage(sender, text, type) {
 
     const bubble = document.createElement("div");
     bubble.className = "bubble";
-    bubble.textContent = text;
+    renderChatText(bubble, text);
 
     message.appendChild(senderElement);
     message.appendChild(bubble);
@@ -920,6 +949,7 @@ async function streamResponse(message, location, image, chatId) {
             );
         }
 
+        if (bubble) renderChatText(bubble, fullResponse);
         return fullResponse;
 
     } finally {
