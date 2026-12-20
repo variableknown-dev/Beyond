@@ -1,7 +1,7 @@
 from ollama import chat
 
 from models.base import ModelProvider
-from brain.prompt import SYSTEM_PROMPT
+from brain.prompt import get_system_prompt
 
 
 class OllamaProvider(ModelProvider):
@@ -28,7 +28,7 @@ class OllamaProvider(ModelProvider):
             messages=[
                 {
                     "role": "system",
-                    "content": SYSTEM_PROMPT,
+                    "content": get_system_prompt(),
                 },
                 *messages,
             ],
