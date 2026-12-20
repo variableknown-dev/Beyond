@@ -61,7 +61,13 @@ def get_system_prompt():
             today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
             if born <= today:
                 age = today.year - born.year - ((today.month, today.day) < (born.month, born.day))
-                details.append(f"The creator is currently {age} years old. Share the age only if asked. Never disclose the birth date.")
+                birth_label = f"{born.strftime('%B')} {born.day}, {born.year}"
+                details.append(
+                    f"The creator's birth date is {birth_label} and their current age is {age}. "
+                    "When asked who created, built, or developed Beyond, include both the current age "
+                    "and birth date with the creator's name, alias, and project link. "
+                    "Do not share these details for unrelated questions."
+                )
         except ValueError:
             pass
     height = os.getenv("BEYOND_CREATOR_HEIGHT", "").strip()
