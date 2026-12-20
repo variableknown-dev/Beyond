@@ -700,6 +700,30 @@ async function readImageForGeneration(file) {
     }
 }
 
+function requestedImageReference(message, savedChat) {
+    const images = savedChat.messages.filter((item) => item.imageId);
+    if (!images.length) return null;
+    const asksForNewImage = /\b(?:new|another|different)\s+(?:image|picture|illustration|photo)\b/i.test(message);
+    if (asksForNewImage) return null;
+    const asksForEdit = /\b(?:edit|change|modify|adjust|replace|recolou?r|turn|make|remove|add|put|move|rotate|crop|resize|brighten|darken|that|it|same|original|first)\b/i.test(message);
+    if (!asksForEdit) return null;
+    return /\b(?:original|first)\b/i.test(message) ? images[0] : images[images.length - 1];
+}
+
+function isImageEditFollowup(message, savedChat) {
+    if (!savedChat?.messages.some((item) => item.imageId)) return false;
+    return /^(?:please\s+)?(?:make|change|turn|recolou?r|edit|modify|remove|add|put|move|rotate|crop|resize|brighten|darken)\b/i.test(message)
+        && /\b(?:it|its|that|this|the\s+(?:image|picture|frog)|same|original|first)\b/i.test(message);
+}
+
+async function readStoredImageForGeneration(imageId) {
+    const blob = await imageStoreOperation("readonly", (store) => store.get(imageId));
+    if (!(blob instanceof Blob)) {
+        throw new Error("The previous image is no longer available. Please attach it to edit it.");
+    }
+    return readImageForGeneration(blob);
+}
+
 
 function clearSelectedImage() {
     selectedImage = null;
@@ -942,9 +966,14 @@ form.addEventListener("submit", async (event) => {
     showTyping();
 
     try {
-        if (imageGenerationMode) {
-            const image = selectedImage ? await readImageForGeneration(selectedImage) : null;
-            const generatedImage = await requestGeneratedImage(message, image);
+        if (imageGenerationMode || (!selectedImage && isImageEditFollowup(message, savedChat))) {
+            const reference = selectedImage ? null : requestedImageReference(message, savedChat);
+            const image = selectedImage ? await readImageForGeneration(selectedImage)
+                : reference ? await readStoredImageForGeneration(reference.imageId) : null;
+            const prompt = reference
+                ? `Edit the provided image. Preserve its composition and details outside the requested change. ${message}`.slice(0, 2048)
+                : message;
+            const generatedImage = await requestGeneratedImage(prompt, image);
             removeTyping();
             const imageUrl = `data:${generatedImage.mime_type};base64,${generatedImage.image}`;
             addGeneratedImage(message, imageUrl, generatedImage.mime_type);
