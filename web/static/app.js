@@ -29,6 +29,46 @@ const recentChatList = document.getElementById("recent-chats");
 const chatContextMenu = document.getElementById("chat-context-menu");
 const CHAT_STORAGE_KEY = "beyond-chat-list-v1";
 const CHAT_ID_PATTERN = /^[a-f0-9]{32}$/;
+const IMAGE_DB_NAME = "beyond-chat-images";
+let imageDatabasePromise;
+
+function openImageDatabase() {
+    if (!imageDatabasePromise) {
+        imageDatabasePromise = new Promise((resolve, reject) => {
+            const request = indexedDB.open(IMAGE_DB_NAME, 1);
+            request.onupgradeneeded = () => request.result.createObjectStore("images");
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+            request.onblocked = () => reject(new Error("Image storage is unavailable."));
+        });
+    }
+    return imageDatabasePromise;
+}
+
+async function imageStoreOperation(mode, operation) {
+    const database = await openImageDatabase();
+    return new Promise((resolve, reject) => {
+        const transaction = database.transaction("images", mode);
+        const request = operation(transaction.objectStore("images"));
+        transaction.oncomplete = () => resolve(request.result);
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error || new Error("Image storage was interrupted."));
+    });
+}
+
+async function saveGeneratedImage(imageData) {
+    const id = createChatId();
+    const bytes = Uint8Array.from(atob(imageData.image), (character) => character.charCodeAt(0));
+    const blob = new Blob([bytes], { type: imageData.mime_type });
+    await imageStoreOperation("readwrite", (store) => store.put(blob, id));
+    return id;
+}
+
+function removeStoredImage(id) {
+    if (!id) return;
+    imageStoreOperation("readwrite", (store) => store.delete(id))
+        .catch((error) => console.warn("Beyond could not remove a stored image:", error));
+}
 
 const initialChatState = loadChatState();
 let savedChats = initialChatState.chats;
@@ -40,6 +80,7 @@ let activeController = null;
 let selectedImage = null;
 let imagePreviewUrl = null;
 let imageGenerationMode = false;
+const displayedImageUrls = new Set();
 const serviceErrorMessage = "Sorry, but we are currently experiencing a few errors in our code. We are working to resolve them promptly. We apologize for the inconvenience.";
 
 
@@ -173,6 +214,12 @@ function loadChatState() {
                     messages: Array.isArray(savedChat.messages)
                         ? savedChat.messages.filter((message) => message && ["You", "Beyond"].includes(message.sender)
                             && typeof message.text === "string")
+                            .map((message) => ({
+                                ...message,
+                                imageId: typeof message.imageId === "string" && CHAT_ID_PATTERN.test(message.imageId)
+                                    ? message.imageId : null,
+                                imagePrompt: typeof message.imagePrompt === "string" ? message.imagePrompt.slice(0, 1000) : ""
+                            }))
                             .slice(-16)
                         : []
                 }))
@@ -199,7 +246,9 @@ function saveChatState() {
                 messages: savedChat.messages.slice(-16).map((message) => ({
                     sender: message.sender,
                     type: message.type,
-                    text: message.text.slice(-6000)
+                    text: message.text.slice(-6000),
+                    imageId: message.imageId || null,
+                    imagePrompt: message.imagePrompt || ""
                 }))
             }))
         }));
@@ -247,11 +296,12 @@ function ensureCurrentChat(firstMessage) {
 }
 
 
-function recordChatMessage(chatId, sender, text, type) {
+function recordChatMessage(chatId, sender, text, type, attachment = {}) {
     const savedChat = savedChats.find((item) => item.id === chatId);
     if (!savedChat) return;
-    savedChat.messages.push({ sender, text, type });
-    savedChat.messages = savedChat.messages.slice(-16);
+    savedChat.messages.push({ sender, text, type, ...attachment });
+    savedChat.messages.splice(0, Math.max(0, savedChat.messages.length - 16))
+        .forEach((message) => removeStoredImage(message.imageId));
     savedChat.updatedAt = Date.now();
     saveChatState();
 }
@@ -259,6 +309,8 @@ function recordChatMessage(chatId, sender, text, type) {
 
 function renderConversation() {
     const savedChat = getCurrentChat();
+    displayedImageUrls.forEach((url) => URL.revokeObjectURL(url));
+    displayedImageUrls.clear();
     chat.replaceChildren();
     if (!savedChat || savedChat.messages.length === 0) {
         if (welcome) chat.appendChild(welcome);
@@ -266,7 +318,11 @@ function renderConversation() {
     }
     if (welcome) welcome.remove();
     savedChat.messages.forEach((message) => {
-        addMessage(message.sender, message.text, message.type || (message.sender === "You" ? "user" : "beyond"));
+        if (message.imageId) {
+            restoreGeneratedImage(message.imagePrompt, message.imageId);
+        } else {
+            addMessage(message.sender, message.text, message.type || (message.sender === "You" ? "user" : "beyond"));
+        }
     });
 }
 
@@ -297,6 +353,7 @@ function deleteSavedChat(savedChat) {
     }
 
     const wasActive = activeChatId === savedChat.id;
+    savedChat.messages.forEach((message) => removeStoredImage(message.imageId));
     closeChatContextMenu();
     savedChats = savedChats.filter((item) => item.id !== savedChat.id);
     if (wasActive) activeChatId = null;
@@ -676,7 +733,7 @@ async function requestGeneratedImage(prompt, image) {
 }
 
 
-function addGeneratedImage(prompt, imageData) {
+function addGeneratedImage(prompt, imageUrl, mimeType, container = chat) {
     const message = document.createElement("div");
     message.className = "message beyond generated-image-message";
     const sender = document.createElement("div");
@@ -688,19 +745,36 @@ function addGeneratedImage(prompt, imageData) {
     caption.textContent = "Generated image";
     const image = document.createElement("img");
     image.className = "generated-image";
-    image.src = `data:${imageData.mime_type};base64,${imageData.image}`;
+    image.src = imageUrl;
     image.alt = prompt;
     image.loading = "lazy";
     const download = document.createElement("a");
     download.className = "generated-image-download";
     download.href = image.src;
-    const imageExtension = imageData.mime_type.split("/")[1] || "png";
+    const imageExtension = mimeType.split("/")[1] || "png";
     download.download = `beyond-generated-image.${imageExtension}`;
     download.textContent = "Download image";
     bubble.append(caption, image, download);
     message.append(sender, bubble);
-    chat.appendChild(message);
+    container.appendChild(message);
     scrollToBottom();
+}
+
+async function restoreGeneratedImage(prompt, imageId) {
+    const placeholder = addMessage("Beyond", "Loading generated image…", "beyond");
+    try {
+        const blob = await imageStoreOperation("readonly", (store) => store.get(imageId));
+        if (!placeholder.isConnected) return;
+        if (!(blob instanceof Blob)) throw new Error("Image is no longer stored.");
+        const url = URL.createObjectURL(blob);
+        displayedImageUrls.add(url);
+        const container = document.createElement("div");
+        placeholder.replaceWith(container);
+        addGeneratedImage(prompt, url, blob.type || "image/png", container);
+        container.replaceWith(...container.childNodes);
+    } catch (error) {
+        if (placeholder.isConnected) placeholder.querySelector(".bubble").textContent = "This image is no longer available in this browser.";
+    }
 }
 
 
@@ -872,8 +946,16 @@ form.addEventListener("submit", async (event) => {
             const image = selectedImage ? await readImageForGeneration(selectedImage) : null;
             const generatedImage = await requestGeneratedImage(message, image);
             removeTyping();
-            addGeneratedImage(message, generatedImage);
-            recordChatMessage(chatId, "Beyond", "Generated an image.", "beyond");
+            const imageUrl = `data:${generatedImage.mime_type};base64,${generatedImage.image}`;
+            addGeneratedImage(message, imageUrl, generatedImage.mime_type);
+            let imageId = null;
+            try {
+                imageId = await saveGeneratedImage(generatedImage);
+            } catch (error) {
+                console.warn("Beyond could not save the generated image:", error);
+                addMessage("Beyond", "This image could not be saved in your browser. Download it to keep a copy.", "beyond");
+            }
+            recordChatMessage(chatId, "Beyond", "Generated an image.", "beyond", { imageId, imagePrompt: message });
         } else {
             const location = selectedImage ? null : await getLocationContext(message);
             const image = selectedImage
