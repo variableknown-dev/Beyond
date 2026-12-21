@@ -88,7 +88,7 @@ const serviceErrorMessage = "Sorry, but we are currently experiencing a few erro
 // MESSAGE CREATION
 // =========================================================
 
-function renderChatText(element, text) {
+function appendLinkedText(element, text) {
     const pattern = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>"\[\]]+/gi;
     const fragment = document.createDocumentFragment();
     let offset = 0;
@@ -114,6 +114,70 @@ function renderChatText(element, text) {
         offset = match.index + match[0].length;
     }
     fragment.append(document.createTextNode(text.slice(offset)));
+    element.append(fragment);
+}
+
+function appendFormattedText(element, text) {
+    const tokens = /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|~~[^~\n]+~~)/g;
+    let offset = 0;
+    for (const match of text.matchAll(tokens)) {
+        appendLinkedText(element, text.slice(offset, match.index));
+        const token = match[0];
+        const delimiter = token.startsWith("**") || token.startsWith("__") || token.startsWith("~~") ? 2 : 1;
+        const tag = token.startsWith("`") ? "code" : token.startsWith("~~") ? "del" : delimiter === 2 ? "strong" : "em";
+        const node = document.createElement(tag);
+        const content = token.slice(delimiter, -delimiter);
+        if (tag === "code") node.textContent = content;
+        else appendLinkedText(node, content);
+        element.append(node);
+        offset = match.index + token.length;
+    }
+    appendLinkedText(element, text.slice(offset));
+}
+
+function renderChatText(element, text) {
+    const fragment = document.createDocumentFragment();
+    const lines = text.split("\n");
+    let list = null;
+    let code = null;
+    let codeLines = [];
+    for (const line of lines) {
+        if (/^\s*```/.test(line)) {
+            if (code) {
+                code.textContent = codeLines.join("\n");
+                code = null;
+                codeLines = [];
+            } else {
+                const pre = document.createElement("pre");
+                code = document.createElement("code");
+                pre.append(code);
+                fragment.append(pre);
+            }
+            list = null;
+            continue;
+        }
+        if (code) { codeLines.push(line); continue; }
+        const item = line.match(/^\s*(?:([-*+])|(\d+)\.)\s+(.+)$/);
+        if (item) {
+            const tag = item[2] ? "OL" : "UL";
+            if (!list || list.tagName !== tag) {
+                list = document.createElement(tag.toLowerCase());
+                if (item[2]) list.start = Number(item[2]);
+                fragment.append(list);
+            }
+            const li = document.createElement("li");
+            appendFormattedText(li, item[3]);
+            list.append(li);
+            continue;
+        }
+        list = null;
+        const heading = line.match(/^\s*(#{1,6})\s+(.+)$/);
+        const block = document.createElement(heading ? `h${Math.min(heading[1].length + 2, 6)}` : "div");
+        if (!line.trim()) block.className = "chat-text-gap";
+        else appendFormattedText(block, heading ? heading[2] : line);
+        fragment.append(block);
+    }
+    if (code) code.textContent = codeLines.join("\n");
     element.replaceChildren(fragment);
 }
 
