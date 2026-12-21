@@ -15,7 +15,7 @@
 
     <link
         rel="stylesheet"
-        href="/static/style.css?v=10"
+        href="/static/style.css?v=11"
     >
 </head>
 
@@ -168,14 +168,24 @@
                 class="composer"
             >
 
+                <div class="composer-tools">
                 <button
                     id="attach-image"
                     type="button"
-                    aria-label="Attach an image"
-                    title="Attach an image"
+                    aria-label="Open attachment menu"
+                    aria-expanded="false"
+                    aria-controls="composer-menu"
+                    title="Open attachment menu"
                 >
                     ＋
                 </button>
+
+                <div id="composer-menu" class="composer-menu" hidden>
+                    <button id="menu-upload-image" type="button">▧ <span>Upload image</span></button>
+                    <button id="menu-upload-file" type="button">▤ <span>Upload document</span></button>
+                    <button id="menu-create-image" type="button" aria-pressed="false">✦ <span>Create or edit image</span></button>
+                </div>
+                </div>
 
                 <button
                     id="image-generation-mode"
@@ -192,6 +202,7 @@
                     accept="image/png,image/jpeg,image/webp"
                     hidden
                 >
+                <input id="document-file" type="file" accept=".txt,.md,.pdf,.docx,.pptx" hidden>
 
                 <textarea
                     id="message"
@@ -232,6 +243,11 @@
                 </button>
             </div>
 
+            <div id="document-preview" class="image-preview" hidden aria-live="polite">
+                <span id="document-name"></span>
+                <button id="remove-document" type="button" aria-label="Remove document">×</button>
+            </div>
+
             <div
                 id="image-error"
                 class="image-error"
@@ -254,7 +270,7 @@
 </div>
 
 
-<script src="/static/app.js?v=15"></script>
+<script src="/static/app.js?v=16"></script>
 
 </body>
 
