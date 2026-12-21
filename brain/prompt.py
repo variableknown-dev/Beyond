@@ -59,7 +59,7 @@ def get_system_prompt():
     """Add optional creator details from private server configuration."""
     details = []
     details.append(
-        f"Creator information: {creator_birth_details()} "
+        f"Creator information: {creator_birth_details() or 'Birth date and age are unavailable. Do not guess.'} "
         "Include these details when asked who created Beyond or about the creator's age or birthday. "
         "Keep age and birth date out of answers about why or how the project began."
     )
