@@ -119,6 +119,12 @@ def create_plan(user_input, history=None):
     Splits multiple requests into tasks.
     """
 
+    from skills.creator import CreatorSkill
+    # The current user message is already present in the conversation history.
+    prior_history = list(history or [])
+    if prior_history and prior_history[-1].get("role") == "user" and prior_history[-1].get("content") == user_input:
+        prior_history.pop()
+    user_input = CreatorSkill.resolve_followup(user_input, prior_history)
     followup = _weather_location_followup(user_input, history or [])
     if followup:
         user_input = followup
