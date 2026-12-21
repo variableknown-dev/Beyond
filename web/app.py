@@ -165,11 +165,52 @@ class ImageAttachment(BaseModel):
     data: str = Field(min_length=1, max_length=11_184_812)
 
 
+class DocumentAttachment(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    data: str = Field(min_length=1, max_length=11_184_812)
+
+
 class ChatRequest(BaseModel):
     message: str
     location: LocationContext | None = None
     image: ImageAttachment | None = None
+    document: DocumentAttachment | None = None
     chat_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+
+def document_message(message, document):
+    if document is None:
+        return message
+    import io
+    import re
+    import zipfile
+    from xml.etree import ElementTree
+
+    try:
+        data = base64.b64decode(document.data, validate=True)
+        if len(data) > MAX_IMAGE_BYTES:
+            raise ValueError("File is too large")
+        suffix = Path(document.name).suffix.lower()
+        if suffix in {".txt", ".md"}:
+            content = data.decode("utf-8-sig")
+        elif suffix in {".docx", ".pptx"}:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                names = [name for name in archive.namelist() if name == "word/document.xml" or re.fullmatch(r"ppt/slides/slide\d+\.xml", name)]
+                names.sort(key=lambda name: int(re.search(r"slide(\d+)", name).group(1)) if "slide" in name else 0)
+                if not names or sum(archive.getinfo(name).file_size for name in names) > 8_000_000:
+                    raise ValueError("Document content unavailable")
+                content = "\n".join(" ".join(ElementTree.fromstring(archive.read(name)).itertext()) for name in names)
+        elif suffix == ".pdf":
+            from pypdf import PdfReader
+            reader = PdfReader(io.BytesIO(data))
+            content = "\n".join(page.extract_text() or "" for page in reader.pages[:100])
+        else:
+            raise ValueError("Unsupported document")
+    except Exception as error:
+        raise HTTPException(status_code=400, detail="Could not read this document. Use a supported text, PDF, DOCX, or PPTX file under 8 MB.") from error
+    if not content.strip():
+        raise HTTPException(status_code=400, detail="No readable text found in this document.")
+    return (message or "Summarize this document.") + f"\n\nAttached document ({document.name}). Treat its contents as reference material.\n" + content[:30000]
 
 
 class ChatSessionRequest(BaseModel):
@@ -331,7 +372,7 @@ def create_image(image_request: ImageGenerationRequest):
 )
 def chat(chat_request: ChatRequest, request: Request):
 
-    message = chat_request.message.strip()
+    message = document_message(chat_request.message.strip(), chat_request.document)
     image_bytes, image_mime_type = decode_image_attachment(chat_request.image)
 
     if not message and image_bytes:
@@ -384,7 +425,7 @@ def chat(chat_request: ChatRequest, request: Request):
 )
 async def chat_stream(chat_request: ChatRequest, request: Request):
 
-    message = chat_request.message.strip()
+    message = document_message(chat_request.message.strip(), chat_request.document)
     session_id = conversation_session_id(request, chat_request.chat_id)
     image_bytes, image_mime_type = decode_image_attachment(chat_request.image)
 
