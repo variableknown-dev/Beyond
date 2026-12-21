@@ -857,6 +857,15 @@ function requestedImageReference(message, savedChat) {
     return /\b(?:original|first)\b/i.test(message) ? images[0] : images[images.length - 1];
 }
 
+function requestsImageCreation(message, hasReference = false) {
+    const text = message.trim();
+    const request = /^(?:(?:please|can\s+you|could\s+you|would\s+you|can\s+you\s+please|could\s+you\s+please)\s+)*(?:generate|create|make|draw|paint|render|design|edit|modify|recolor|recolour)\b/i;
+    const image = /\b(?:image|picture|photo|illustration|drawing|artwork|portrait|logo|image\s+of)\b/i;
+    const unrelated = /\b(?:how\s+(?:do|does|to|can)|what\s+(?:is|are)|explain|describe|definition|history\s+of)\b/i;
+    const visualVerb = /^(?:(?:please|can\s+you|could\s+you|would\s+you)\s+)*(?:draw|paint)\b/i.test(text);
+    return request.test(text) && (image.test(text) || visualVerb || hasReference) && !unrelated.test(text);
+}
+
 function isImageEditFollowup(message, savedChat) {
     if (!savedChat?.messages.some((item) => item.imageId)) return false;
     return /^(?:please\s+)?(?:make|change|turn|recolou?r|edit|modify|remove|add|put|move|rotate|crop|resize|brighten|darken)\b/i.test(message)
@@ -1122,8 +1131,10 @@ form.addEventListener("submit", async (event) => {
     // Display the indicator immediately, before the network request.
     showTyping();
 
+    const generateImage = !selectedDocument && (imageGenerationMode || requestsImageCreation(message, Boolean(selectedImage))
+        || (!selectedImage && isImageEditFollowup(message, savedChat)));
     try {
-        if (imageGenerationMode || (!selectedImage && isImageEditFollowup(message, savedChat))) {
+        if (generateImage) {
             const reference = selectedImage ? null : requestedImageReference(message, savedChat);
             const image = selectedImage ? await readImageForGeneration(selectedImage)
                 : reference ? await readStoredImageForGeneration(reference.imageId) : null;
@@ -1167,7 +1178,7 @@ form.addEventListener("submit", async (event) => {
         input.value = typedMessage;
         resizeInput();
 
-        const errorMessage = imageGenerationMode && error.message
+        const errorMessage = generateImage && error.message
             ? error.message
             : serviceErrorMessage;
         addMessage("Beyond", errorMessage, "beyond");
