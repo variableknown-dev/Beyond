@@ -1,6 +1,7 @@
 import os
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
+from brain.creator_details import creator_birth_details
 
 
 SYSTEM_PROMPT = """
@@ -57,22 +58,11 @@ If asked which language model powers you, explain that you are powered by the Qw
 def get_system_prompt():
     """Add optional creator details from private server configuration."""
     details = []
-    birthday = os.getenv("BEYOND_CREATOR_BIRTH_DATE", "").strip()
-    if birthday:
-        try:
-            born = date.fromisoformat(birthday)
-            today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
-            if born <= today:
-                age = today.year - born.year - ((today.month, today.day) < (born.month, born.day))
-                birth_label = f"{born.strftime('%B')} {born.day}, {born.year}"
-                details.append(
-                    f"The creator's birth date is {birth_label} and their current age is {age}. "
-                    "When asked who created, built, or developed Beyond, include both the current age "
-                    "and birth date with the creator's name, alias, and project link. "
-                    "Do not share these details for unrelated questions."
-                )
-        except ValueError:
-            pass
+    details.append(
+        f"Creator information: {creator_birth_details()} "
+        "Include these details when asked who created Beyond or about the creator's age or birthday. "
+        "Keep age and birth date out of answers about why or how the project began."
+    )
     height = os.getenv("BEYOND_CREATOR_HEIGHT", "").strip()
     if height:
         details.append(f"The creator's height is {height}. Share it only if asked.")
