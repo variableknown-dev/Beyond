@@ -16,6 +16,9 @@ const sidebarToggle = document.getElementById("sidebar-toggle");
 const sidebarBackdrop = document.getElementById("sidebar-backdrop");
 const newChat = document.getElementById("new-chat");
 const attachImageButton = document.getElementById("attach-image");
+const composerMenu = document.getElementById("composer-menu");
+const documentFileInput = document.getElementById("document-file");
+let selectedDocument = null;
 const imageGenerationModeButton = document.getElementById("image-generation-mode");
 const imageModeNote = document.getElementById("image-mode-note");
 const imageFileInput = document.getElementById("image-file");
@@ -660,8 +663,58 @@ imageGenerationModeButton?.addEventListener("click", () => {
 });
 
 
+function setComposerMenu(open) {
+    if (!composerMenu) return;
+    composerMenu.hidden = !open;
+    attachImageButton.setAttribute("aria-expanded", String(open));
+}
+
+attachImageButton?.addEventListener("click", () => setComposerMenu(composerMenu.hidden));
+document.getElementById("menu-upload-image")?.addEventListener("click", () => {
+    setComposerMenu(false);
+    imageFileInput.click();
+});
+document.getElementById("menu-upload-file")?.addEventListener("click", () => {
+    setComposerMenu(false);
+    documentFileInput.click();
+});
+function clearSelectedDocument() {
+    selectedDocument = null;
+    documentFileInput.value = "";
+    document.getElementById("document-preview").hidden = true;
+}
+documentFileInput?.addEventListener("change", () => {
+    const file = documentFileInput.files?.[0];
+    if (!file) return;
+    if (!/\.(?:txt|md|pdf|docx|pptx)$/i.test(file.name) || file.size > 8 * 1024 * 1024) {
+        clearSelectedDocument();
+        imageError.textContent = "Choose a TXT, Markdown, PDF, DOCX, or PPTX file under 8 MB.";
+        imageError.hidden = false;
+        return;
+    }
+    clearSelectedImage();
+    if (imageGenerationMode) imageGenerationModeButton.click();
+    selectedDocument = file;
+    document.getElementById("document-name").textContent = file.name;
+    document.getElementById("document-preview").hidden = false;
+    imageError.hidden = true;
+});
+document.getElementById("remove-document")?.addEventListener("click", clearSelectedDocument);
+document.getElementById("menu-create-image")?.addEventListener("click", () => {
+    setComposerMenu(false);
+    imageGenerationModeButton.click();
+});
+document.addEventListener("pointerdown", (event) => {
+    if (!event.target.closest(".composer-tools")) setComposerMenu(false);
+});
+document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && composerMenu && !composerMenu.hidden) {
+        setComposerMenu(false);
+        attachImageButton.focus();
+    }
+});
+
 if (attachImageButton && imageFileInput) {
-    attachImageButton.addEventListener("click", () => imageFileInput.click());
 
     imageFileInput.addEventListener("change", () => {
         imageError.hidden = true;
@@ -684,6 +737,7 @@ if (attachImageButton && imageFileInput) {
         }
 
         clearSelectedImage();
+        clearSelectedDocument();
         imageError.hidden = true;
         selectedImage = file;
         imagePreviewUrl = URL.createObjectURL(file);
@@ -903,7 +957,7 @@ async function restoreGeneratedImage(prompt, imageId) {
 }
 
 
-async function streamResponse(message, location, image, chatId) {
+async function streamResponse(message, location, image, chatId, documentAttachment = null) {
     activeController = new AbortController();
 
     const response = await fetch("/api/chat/stream", {
@@ -918,6 +972,7 @@ async function streamResponse(message, location, image, chatId) {
             message: message,
             location: location,
             image: image,
+            document: documentAttachment,
             chat_id: chatId
         }),
 
@@ -1040,7 +1095,7 @@ form.addEventListener("submit", async (event) => {
         input.focus();
         return;
     }
-    const message = typedMessage || (selectedImage ? "Describe this image." : "");
+    const message = typedMessage || (selectedDocument ? "Summarize this document." : selectedImage ? "Describe this image." : "");
 
     if (!message) {
         return;
@@ -1053,7 +1108,7 @@ form.addEventListener("submit", async (event) => {
 
     const savedChat = ensureCurrentChat(message);
     const chatId = savedChat.id;
-    const visibleMessage = selectedImage
+    const visibleMessage = selectedDocument ? `${message}\n[Document attached: ${selectedDocument.name}]` : selectedImage
         ? `${message}\n[Image attached: ${selectedImage.name}]`
         : message;
     addMessage("You", visibleMessage, "user");
@@ -1092,10 +1147,13 @@ form.addEventListener("submit", async (event) => {
             const image = selectedImage
                 ? { mime_type: selectedImage.type, data: await readImageAsBase64(selectedImage) }
                 : null;
-            const responseText = await streamResponse(message, location, image, chatId);
+            const documentAttachment = selectedDocument
+                ? { name: selectedDocument.name, data: await readImageAsBase64(selectedDocument) } : null;
+            const responseText = await streamResponse(message, location, image, chatId, documentAttachment);
             recordChatMessage(chatId, "Beyond", responseText, "beyond");
         }
         clearSelectedImage();
+        clearSelectedDocument();
 
     } catch (error) {
         removeTyping();
