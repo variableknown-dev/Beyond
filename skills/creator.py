@@ -10,6 +10,22 @@ class CreatorSkill(Skill):
     name = "Creator"
     description = "Answers questions about Beyond's creator and origin."
 
+    @staticmethod
+    def resolve_followup(user_input, history):
+        if not re.fullmatch(
+            r"\s*(?:and\s+)?(?:how\s+old\s+is\s+(?:he|the\s+creator)(?:\s+now)?|"
+            r"when\s+was\s+(?:he|the\s+creator)\s+born|(?:what(?:'s|\s+is))\s+his\s+(?:birthday|birth\s+date))\s*[?.!]*\s*",
+            user_input, re.I,
+        ):
+            return user_input
+        previous = next((m.get("content", "") for m in reversed(history)
+                         if m.get("role") == "user"), "")
+        if re.search(r"\b(?:who\s+(?:created|made|built|developed)\s+(?:you|beyond)|"
+                     r"your\s+creator|the\s+creator\s+of\s+beyond|how\s+old\s+is\s+your\s+creator|"
+                     r"when\s+was\s+your\s+creator\s+born)\b", previous, re.I):
+            return "How old is your creator and when was he born?"
+        return user_input
+
     def can_handle(self, user_input):
         text = user_input.lower().strip()
         return bool(re.search(
@@ -44,7 +60,7 @@ class CreatorSkill(Skill):
         if re.search(r"\b(?:how\s+(?:were|was)|how\s+did|origin|backstory|when\s+did)\b", text):
             return f"{story}\n\nProject: {link}"
         if re.search(r"\b(?:how\s+old|born|birthday)\b", text) and not re.search(r"\bwho\s+(?:created|made|built|developed)\b", text):
-            return f"Pravit Shettigar (Variable-Known) created Beyond. {creator_birth_details()}"
+            return creator_birth_details() or "The creator's birth date and age have not been configured."
         details = [f"Beyond was created by **Pravit Shettigar**, also known as **Variable-Known**."]
         if birth_details := creator_birth_details():
             details.append(birth_details)
