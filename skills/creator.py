@@ -1,9 +1,9 @@
-import os
 import re
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from skills.base import Skill
+from brain.creator_details import creator_birth_details
 
 
 class CreatorSkill(Skill):
@@ -43,13 +43,10 @@ class CreatorSkill(Skill):
             return story
         if re.search(r"\b(?:how\s+(?:were|was)|how\s+did|origin|backstory|when\s+did)\b", text):
             return f"{story}\n\nProject: {link}"
+        if re.search(r"\b(?:how\s+old|born|birthday)\b", text) and not re.search(r"\bwho\s+(?:created|made|built|developed)\b", text):
+            return f"Pravit Shettigar (Variable-Known) created Beyond. {creator_birth_details()}"
         details = [f"Beyond was created by **Pravit Shettigar**, also known as **Variable-Known**."]
-        try:
-            born = date.fromisoformat(os.getenv("BEYOND_CREATOR_BIRTH_DATE", "").strip())
-            if born <= today:
-                age = today.year - born.year - ((today.month, today.day) < (born.month, born.day))
-                details.append(f"His birth date is {born.strftime('%B')} {born.day}, {born.year}, and he is {age} years old.")
-        except ValueError:
-            pass
+        if birth_details := creator_birth_details():
+            details.append(birth_details)
         details.extend([story, f"Project: {link}"])
         return "\n\n".join(details)
