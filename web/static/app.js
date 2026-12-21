@@ -19,7 +19,7 @@ const attachImageButton = document.getElementById("attach-image");
 const composerMenu = document.getElementById("composer-menu");
 const documentFileInput = document.getElementById("document-file");
 let selectedDocument = null;
-const imageGenerationModeButton = document.getElementById("image-generation-mode");
+const imageGenerationModeButton = document.getElementById("menu-create-image");
 const imageModeNote = document.getElementById("image-mode-note");
 const imageFileInput = document.getElementById("image-file");
 const imagePreview = document.getElementById("image-preview");
@@ -652,15 +652,15 @@ function setWaitingState(state) {
 }
 
 
-imageGenerationModeButton?.addEventListener("click", () => {
+function setImageGenerationMode(enabled) {
     if (waiting) return;
-    imageGenerationMode = !imageGenerationMode;
+    imageGenerationMode = enabled;
     imageGenerationModeButton.setAttribute("aria-pressed", String(imageGenerationMode));
     imageGenerationModeButton.classList.toggle("active", imageGenerationMode);
     imageModeNote.hidden = !imageGenerationMode;
     input.placeholder = imageGenerationMode ? "Describe the image to create or edit..." : "Message Beyond...";
     if (imageGenerationMode) input.focus();
-});
+}
 
 
 function setComposerMenu(open) {
@@ -693,7 +693,7 @@ documentFileInput?.addEventListener("change", () => {
         return;
     }
     clearSelectedImage();
-    if (imageGenerationMode) imageGenerationModeButton.click();
+    if (imageGenerationMode) setImageGenerationMode(false);
     selectedDocument = file;
     document.getElementById("document-name").textContent = file.name;
     document.getElementById("document-preview").hidden = false;
@@ -702,7 +702,7 @@ documentFileInput?.addEventListener("change", () => {
 document.getElementById("remove-document")?.addEventListener("click", clearSelectedDocument);
 document.getElementById("menu-create-image")?.addEventListener("click", () => {
     setComposerMenu(false);
-    imageGenerationModeButton.click();
+    setImageGenerationMode(!imageGenerationMode);
 });
 document.addEventListener("pointerdown", (event) => {
     if (!event.target.closest(".composer-tools")) setComposerMenu(false);
