@@ -91,7 +91,7 @@ const serviceErrorMessage = "Sorry, but we are currently experiencing a few erro
 // MESSAGE CREATION
 // =========================================================
 
-function appendLinkedText(element, text) {
+function appendPlainLinkedText(element, text) {
     const pattern = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>"\[\]]+/gi;
     const fragment = document.createDocumentFragment();
     let offset = 0;
@@ -120,12 +120,38 @@ function appendLinkedText(element, text) {
     element.append(fragment);
 }
 
+function appendLinkedText(element, text) {
+    const math = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<![\w$])\$([^$\n]+?)\$(?!\d)/g;
+    let offset = 0;
+    for (const match of text.matchAll(math)) {
+        appendPlainLinkedText(element, text.slice(offset, match.index));
+        const formula = match[1] || match[2] || match[3] || match[4];
+        const display = Boolean(match[1] || match[2]);
+        const node = document.createElement(display ? "div" : "span");
+        if (window.katex) {
+            try {
+                window.katex.render(formula, node, { displayMode: display, throwOnError: true, trust: false, maxExpand: 1000 });
+            } catch (error) {
+                node.textContent = match[0];
+            }
+        } else node.textContent = match[0];
+        element.append(node);
+        offset = match.index + match[0].length;
+    }
+    appendPlainLinkedText(element, text.slice(offset));
+}
+
 function appendFormattedText(element, text) {
-    const tokens = /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|~~[^~\n]+~~)/g;
+    const tokens = /(`[^`\n]+`|\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$[^$\n]+\$|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|~~[^~\n]+~~)/g;
     let offset = 0;
     for (const match of text.matchAll(tokens)) {
         appendLinkedText(element, text.slice(offset, match.index));
         const token = match[0];
+        if (token.startsWith("$") || token.startsWith("\\(" ) || token.startsWith("\\[")) {
+            appendLinkedText(element, token);
+            offset = match.index + token.length;
+            continue;
+        }
         const delimiter = token.startsWith("**") || token.startsWith("__") || token.startsWith("~~") ? 2 : 1;
         const tag = token.startsWith("`") ? "code" : token.startsWith("~~") ? "del" : delimiter === 2 ? "strong" : "em";
         const node = document.createElement(tag);
@@ -140,7 +166,7 @@ function appendFormattedText(element, text) {
 
 function renderChatText(element, text) {
     const fragment = document.createDocumentFragment();
-    const lines = text.split("\n");
+    const lines = text.replace(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/g, (math) => math.replace(/\n/g, " ")).split("\n");
     let list = null;
     let code = null;
     let codeLines = [];
@@ -1320,3 +1346,6 @@ if (sidebarToggle && sidebar && sidebarBackdrop) {
 // Restore the last open conversation and build the local sidebar lists.
 renderChatLists();
 renderConversation();
+window.addEventListener("load", () => {
+    if (window.katex) renderConversation();
+});
