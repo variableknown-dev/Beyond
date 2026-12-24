@@ -898,12 +898,24 @@ function isImageEditFollowup(message, savedChat) {
         && /\b(?:it|its|that|this|the\s+(?:image|picture|frog)|same|original|first)\b/i.test(message);
 }
 
+function isGeneratedImageQuestion(message, savedChat) {
+    if (!savedChat?.messages.some((item) => item.imageId)) return false;
+    return /\b(?:what|who|which|describe|explain|identify|tell\s+me|can\s+you\s+see|do\s+you\s+see)\b/i.test(message)
+        && /\b(?:that|this|it|image|picture|photo|shown|there|animal|object|drawing)\b/i.test(message);
+}
+
 async function readStoredImageForGeneration(imageId) {
     const blob = await imageStoreOperation("readonly", (store) => store.get(imageId));
     if (!(blob instanceof Blob)) {
         throw new Error("The previous image is no longer available. Please attach it to edit it.");
     }
     return readImageForGeneration(blob);
+}
+
+async function readStoredImageForChat(imageId) {
+    const blob = await imageStoreOperation("readonly", (store) => store.get(imageId));
+    if (!(blob instanceof Blob)) throw new Error("That image is no longer available in this browser.");
+    return { mime_type: blob.type || "image/png", data: await readImageAsBase64(blob) };
 }
 
 function buildImageEditPrompt(instruction, reference) {
@@ -1157,7 +1169,9 @@ form.addEventListener("submit", async (event) => {
     // Display the indicator immediately, before the network request.
     showTyping();
 
-    const generateImage = !selectedDocument && (imageGenerationMode || requestsImageCreation(message, Boolean(selectedImage))
+    const generatedImageQuestion = !selectedImage && !selectedDocument && !imageGenerationMode
+        && isGeneratedImageQuestion(message, savedChat);
+    const generateImage = !generatedImageQuestion && !selectedDocument && (imageGenerationMode || requestsImageCreation(message, Boolean(selectedImage))
         || (!selectedImage && isImageEditFollowup(message, savedChat)));
     try {
         if (generateImage) {
@@ -1181,9 +1195,10 @@ form.addEventListener("submit", async (event) => {
             recordChatMessage(chatId, "Beyond", "Generated an image.", "beyond", { imageId, imagePrompt: message });
         } else {
             const location = selectedImage ? null : await getLocationContext(message);
+            const reference = generatedImageQuestion ? requestedImageReference("what is that?", savedChat) : null;
             const image = selectedImage
                 ? { mime_type: selectedImage.type, data: await readImageAsBase64(selectedImage) }
-                : null;
+                : reference ? await readStoredImageForChat(reference.imageId) : null;
             const documentAttachment = selectedDocument
                 ? { name: selectedDocument.name, data: await readImageAsBase64(selectedDocument) } : null;
             const responseText = await streamResponse(message, location, image, chatId, documentAttachment);
