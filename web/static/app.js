@@ -67,6 +67,12 @@ async function saveGeneratedImage(imageData) {
     return id;
 }
 
+async function saveUploadedImage(file) {
+    const id = createChatId();
+    await imageStoreOperation("readwrite", (store) => store.put(file, id));
+    return id;
+}
+
 function removeStoredImage(id) {
     if (!id) return;
     imageStoreOperation("readwrite", (store) => store.delete(id))
@@ -231,6 +237,15 @@ function addMessage(sender, text, type) {
     return message;
 }
 
+function addUploadedImagePreview(messageElement, imageUrl, name) {
+    const image = document.createElement("img");
+    image.className = "generated-image uploaded-chat-image";
+    image.src = imageUrl;
+    image.alt = name ? `Uploaded image: ${name}` : "Uploaded image";
+    image.loading = "lazy";
+    messageElement.querySelector(".bubble")?.append(image);
+}
+
 
 // =========================================================
 // STREAMING MESSAGE
@@ -340,7 +355,8 @@ function loadChatState() {
                                 ...message,
                                 imageId: typeof message.imageId === "string" && CHAT_ID_PATTERN.test(message.imageId)
                                     ? message.imageId : null,
-                                imagePrompt: typeof message.imagePrompt === "string" ? message.imagePrompt.slice(0, 1000) : ""
+                                imagePrompt: typeof message.imagePrompt === "string" ? message.imagePrompt.slice(0, 1000) : "",
+                                imageName: typeof message.imageName === "string" ? message.imageName.slice(0, 255) : ""
                             }))
                             .slice(-16)
                         : []
@@ -370,7 +386,8 @@ function saveChatState() {
                     type: message.type,
                     text: message.text.slice(-6000),
                     imageId: message.imageId || null,
-                    imagePrompt: message.imagePrompt || ""
+                    imagePrompt: message.imagePrompt || "",
+                    imageName: message.imageName || ""
                 }))
             }))
         }));
@@ -441,7 +458,8 @@ function renderConversation() {
     if (welcome) welcome.remove();
     savedChat.messages.forEach((message) => {
         if (message.imageId) {
-            restoreGeneratedImage(message.imagePrompt, message.imageId);
+            if (message.sender === "You") restoreUploadedImage(message);
+            else restoreGeneratedImage(message.imagePrompt, message.imageId);
         } else {
             addMessage(message.sender, message.text, message.type || (message.sender === "You" ? "user" : "beyond"));
         }
@@ -1003,6 +1021,19 @@ async function restoreGeneratedImage(prompt, imageId) {
     }
 }
 
+async function restoreUploadedImage(savedMessage) {
+    const messageElement = addMessage("You", savedMessage.text, "user");
+    try {
+        const blob = await imageStoreOperation("readonly", (store) => store.get(savedMessage.imageId));
+        if (!messageElement.isConnected || !(blob instanceof Blob)) return;
+        const url = URL.createObjectURL(blob);
+        displayedImageUrls.add(url);
+        addUploadedImagePreview(messageElement, url, savedMessage.imageName || "uploaded image");
+    } catch (error) {
+        if (messageElement.isConnected) messageElement.querySelector(".bubble").append(document.createTextNode("\n[Image unavailable]"));
+    }
+}
+
 
 async function streamResponse(message, location, image, chatId, documentAttachment = null) {
     activeController = new AbortController();
@@ -1155,11 +1186,23 @@ form.addEventListener("submit", async (event) => {
 
     const savedChat = ensureCurrentChat(message);
     const chatId = savedChat.id;
-    const visibleMessage = selectedDocument ? `${message}\n[Document attached: ${selectedDocument.name}]` : selectedImage
-        ? `${message}\n[Image attached: ${selectedImage.name}]`
-        : message;
-    addMessage("You", visibleMessage, "user");
-    recordChatMessage(chatId, "You", visibleMessage, "user");
+    const visibleMessage = selectedDocument ? `${message}\n[Document attached: ${selectedDocument.name}]` : message;
+    const userMessageElement = addMessage("You", visibleMessage, "user");
+    if (selectedImage) {
+        const sentImageUrl = URL.createObjectURL(selectedImage);
+        displayedImageUrls.add(sentImageUrl);
+        addUploadedImagePreview(userMessageElement, sentImageUrl, selectedImage.name);
+    }
+    const uploadedImageFile = selectedImage;
+    const uploadedImageName = selectedImage?.name || "";
+    const uploadedImageId = uploadedImageFile ? await saveUploadedImage(uploadedImageFile).catch((error) => {
+        console.warn("Beyond could not save the uploaded image:", error);
+        return null;
+    }) : null;
+    recordChatMessage(chatId, "You", visibleMessage, "user", {
+        imageId: uploadedImageId,
+        imageName: uploadedImageName
+    });
 
     input.value = "";
     resizeInput();
