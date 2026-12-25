@@ -910,6 +910,11 @@ function requestsImageCreation(message, hasReference = false) {
     return request.test(text) && (image.test(text) || visualVerb || hasReference) && !unrelated.test(text);
 }
 
+function requestsUploadedImageEdit(message) {
+    return /^(?:please\s+)?(?:give\s+(?:this|that|the)\b|(?:make|put|add|remove|apply|change|turn|edit|modify|replace|recolor|recolour|crop|resize|brighten|darken)\b)/i.test(message)
+        && !/^(?:please\s+)?(?:describe|explain|identify|analyze|analyse|what\s+is|what\s+are|who\s+is)\b/i.test(message);
+}
+
 function isImageEditFollowup(message, savedChat) {
     if (!savedChat?.messages.some((item) => item.imageId)) return false;
     return /^(?:please\s+)?(?:make|change|turn|recolou?r|edit|modify|remove|add|put|move|rotate|crop|resize|brighten|darken)\b/i.test(message)
@@ -1214,7 +1219,9 @@ form.addEventListener("submit", async (event) => {
 
     const generatedImageQuestion = !selectedImage && !selectedDocument && !imageGenerationMode
         && isGeneratedImageQuestion(message, savedChat);
-    const generateImage = !generatedImageQuestion && !selectedDocument && (imageGenerationMode || requestsImageCreation(message, Boolean(selectedImage))
+    const generateImage = !generatedImageQuestion && !selectedDocument && (imageGenerationMode
+        || (selectedImage && requestsUploadedImageEdit(message))
+        || requestsImageCreation(message, Boolean(selectedImage))
         || (!selectedImage && isImageEditFollowup(message, savedChat)));
     try {
         if (generateImage) {
