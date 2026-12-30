@@ -525,6 +525,27 @@ function toggleChatPin(savedChat) {
 }
 
 
+function renameSavedChat(savedChat) {
+    if (waiting) return;
+    const nextTitle = window.prompt("Rename chat", savedChat.title);
+    if (nextTitle === null) {
+        closeChatContextMenu(true);
+        return;
+    }
+
+    const title = nextTitle.replace(/\s+/g, " ").trim().slice(0, 64);
+    if (!title) {
+        closeChatContextMenu(true);
+        return;
+    }
+
+    closeChatContextMenu();
+    savedChat.title = title;
+    saveChatState();
+    focusChatRow(savedChat.id);
+}
+
+
 function openChatContextMenu(savedChat, x, y, trigger) {
     if (!chatContextMenu || waiting || !savedChats.some((item) => item.id === savedChat.id)) return;
     contextMenuTrigger = trigger;
@@ -537,6 +558,13 @@ function openChatContextMenu(savedChat, x, y, trigger) {
     pinItem.textContent = savedChat.pinned ? "Unpin chat" : "Pin chat";
     pinItem.addEventListener("click", () => toggleChatPin(savedChat));
 
+    const renameItem = document.createElement("button");
+    renameItem.type = "button";
+    renameItem.className = "chat-context-item";
+    renameItem.setAttribute("role", "menuitem");
+    renameItem.textContent = "Rename chat";
+    renameItem.addEventListener("click", () => renameSavedChat(savedChat));
+
     const deleteItem = document.createElement("button");
     deleteItem.type = "button";
     deleteItem.className = "chat-context-item delete-item";
@@ -544,14 +572,14 @@ function openChatContextMenu(savedChat, x, y, trigger) {
     deleteItem.textContent = "Delete chat";
     deleteItem.addEventListener("click", () => deleteSavedChat(savedChat));
 
-    chatContextMenu.append(pinItem, deleteItem);
+    chatContextMenu.append(renameItem, pinItem, deleteItem);
     chatContextMenu.hidden = false;
     const menuRect = chatContextMenu.getBoundingClientRect();
     const left = Math.max(8, Math.min(x, window.innerWidth - menuRect.width - 8));
     const top = Math.max(8, Math.min(y, window.innerHeight - menuRect.height - 8));
     chatContextMenu.style.left = `${left}px`;
     chatContextMenu.style.top = `${top}px`;
-    pinItem.focus();
+    renameItem.focus();
 }
 
 
